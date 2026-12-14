@@ -126,9 +126,11 @@ class PyTorchLLMBackend:
         self.config.apply_runtime_settings()
         device = self.config.torch_device
         dtype = self.config.torch_dtype
+        revision = self.config.model_revision
 
         self._tokenizer = AutoTokenizer.from_pretrained(
             self.config.model_id,
+            revision=revision,
             trust_remote_code=self.config.trust_remote_code,
         )
         if self._tokenizer.pad_token_id is None and self._tokenizer.eos_token_id is not None:
@@ -138,15 +140,19 @@ class PyTorchLLMBackend:
             "trust_remote_code": self.config.trust_remote_code,
             "low_cpu_mem_usage": True,
         }
+        if self.config.security.require_safetensors:
+            load_kwargs["use_safetensors"] = True
         try:
             model = AutoModelForCausalLM.from_pretrained(
                 self.config.model_id,
+                revision=revision,
                 dtype=dtype,
                 **load_kwargs,
             )
         except TypeError:
             model = AutoModelForCausalLM.from_pretrained(
                 self.config.model_id,
+                revision=revision,
                 torch_dtype=dtype,
                 **load_kwargs,
             )
@@ -159,7 +165,8 @@ class PyTorchLLMBackend:
             self._cjk_processor = BilingualLogitsProcessor(blocked)
 
     def _format_prompt(self, messages: List[Dict[str, str]]) -> str:
-        assert self._tokenizer is not None
+        if self._tokenizer is None:
+            raise RuntimeError("Tokenizer must be loaded before formatting prompts.")
         if hasattr(self._tokenizer, "apply_chat_template") and getattr(
             self._tokenizer, "chat_template", None
         ):
@@ -186,7 +193,8 @@ class PyTorchLLMBackend:
         """Generate a character reply using PyTorch inference mode."""
         del persona_key, mood, language  # Context is already baked into `messages`
         self.load()
-        assert self._model is not None and self._tokenizer is not None
+        if self._model is None or self._tokenizer is None:
+            raise RuntimeError("PyTorch CausalLM backend failed to initialize.")
 
         gen_cfg = generation_config or self.config.generation
         gen_cfg.validate()

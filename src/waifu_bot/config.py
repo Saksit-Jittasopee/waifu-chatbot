@@ -7,6 +7,8 @@ from typing import Tuple
 
 import torch
 
+from waifu_bot.security import SecurityPolicy, validate_model_source
+
 DEFAULT_MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
 
 RECOMMENDED_MODELS: Tuple[str, ...] = (
@@ -98,12 +100,14 @@ class ModelConfig:
     """Configuration for loading the PyTorch CausalLM model and tokenizer."""
 
     model_id: str = DEFAULT_MODEL_ID
+    model_revision: str = "main"
     device_preference: str = "auto"
     dtype_preference: str = "auto"
     max_history_turns: int = 8
     trust_remote_code: bool = False
     cpu_threads: int = 0
     generation: GenerationConfig = field(default_factory=GenerationConfig)
+    security: SecurityPolicy = field(default_factory=SecurityPolicy)
 
     @property
     def torch_device(self) -> torch.device:
@@ -114,7 +118,13 @@ class ModelConfig:
         return resolve_torch_dtype(self.torch_device, self.dtype_preference)
 
     def apply_runtime_settings(self) -> None:
-        """Configure PyTorch runtime options such as CPU thread count."""
+        """Validate model security constraints, sampling bounds, and PyTorch thread count."""
+        validate_model_source(
+            self.model_id,
+            revision=self.model_revision,
+            trust_remote_code=self.trust_remote_code,
+            policy=self.security,
+        )
         self.generation.validate()
         if self.cpu_threads > 0:
             torch.set_num_threads(self.cpu_threads)
