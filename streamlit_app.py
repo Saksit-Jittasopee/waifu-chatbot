@@ -21,6 +21,7 @@ from waifu_bot.config import (  # noqa: E402
     ModelConfig,
 )
 from waifu_bot.personas import WaifuPersona  # noqa: E402
+from waifu_bot.security import SecurityError  # noqa: E402
 
 MOOD_BADGES: Dict[str, str] = {
     "normal": "✨ Normal (ปกติ)",
@@ -184,13 +185,17 @@ def main() -> None:
     final_prompt = queued_prompt or typed_prompt
 
     if final_prompt:
-        with st.chat_message("user", avatar="🧑"):
-            st.markdown(final_prompt)
-        with st.chat_message("assistant", avatar=active.avatar_emoji):
+        try:
             with st.spinner(f"{active.name} กำลังคิดคำตอบ..."):
                 turn = bot.ask(final_prompt)
-            st.markdown(turn.reply)
-        st.rerun()
+        except SecurityError as exc:
+            st.warning(f"⚠️ Security Guard: {exc}")
+        else:
+            with st.chat_message("user", avatar="🧑"):
+                st.markdown(final_prompt)
+            with st.chat_message("assistant", avatar=active.avatar_emoji):
+                st.markdown(turn.reply)
+            st.rerun()
 
 
 if __name__ == "__main__":

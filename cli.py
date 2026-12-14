@@ -19,6 +19,7 @@ if str(SRC_PATH) not in sys.path:
 
 from waifu_bot.chatbot import WaifuChatbot  # noqa: E402
 from waifu_bot.config import DEFAULT_MODEL_ID, GenerationConfig, ModelConfig  # noqa: E402
+from waifu_bot.security import SecurityError  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -249,10 +250,14 @@ def run_interactive_cli(argv: Sequence[str] | None = None) -> int:
                 break
             continue
 
-        with console.status(
-            f"[magenta]{active.avatar_emoji} {active.name} กำลังพิมพ์ตอบ...[/magenta]"
-        ):
-            turn = bot.ask(user_input)
+        try:
+            with console.status(
+                f"[magenta]{active.avatar_emoji} {active.name} กำลังพิมพ์ตอบ...[/magenta]"
+            ):
+                turn = bot.ask(user_input)
+        except SecurityError as exc:
+            console.print(Panel(f"[yellow]⚠️ Security Guard: {exc}[/yellow]", border_style="yellow"))
+            continue
 
         subtitle = (
             f"mood={turn.mood} | ❤️{turn.affection} | 😳{turn.blush} | "

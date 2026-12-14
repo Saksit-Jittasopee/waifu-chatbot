@@ -11,6 +11,11 @@ from waifu_bot.engine import ChatBackend, OfflinePersonaBackend, PyTorchLLMBacke
 from waifu_bot.language import LanguageDetector
 from waifu_bot.memory import ChatMessage, ConversationMemory
 from waifu_bot.personas import PersonaRegistry, WaifuPersona
+from waifu_bot.security import (
+    SlidingWindowRateLimiter,
+    sanitize_assistant_output,
+    sanitize_user_input,
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,9 @@ class WaifuChatbot:
         self.language_detector = LanguageDetector()
         self.emotion_tracker = EmotionTracker(device=self.config.torch_device)
         self.memory = ConversationMemory(max_turns=self.config.max_history_turns)
+        self.rate_limiter = SlidingWindowRateLimiter(
+            max_requests=self.config.security.max_requests_per_minute,
+        )
         if backend is not None:
             self.backend: ChatBackend = backend
         elif offline_demo:
@@ -84,6 +92,7 @@ class WaifuChatbot:
         if waifu_key is None:
             self.memory.clear()
             self.emotion_tracker.reset()
+            self.rate_limiter.reset()
         else:
             resolved = self.registry.get(waifu_key).key
             self.memory.clear(resolved)
@@ -113,10 +122,9 @@ class WaifuChatbot:
         *,
         generation_config: GenerationConfig | None = None,
     ) -> ChatTurnResult:
-        """Send a Thai or English message to the active Waifu and return her response."""
-        cleaned = user_message.strip()
-        if not cleaned:
-            raise ValueError("user_message must not be empty.")
+        """Validate, rate-limit, and send a Thai or English message to the active Waifu."""
+        cleaned = sanitize_user_input(user_message, self.config.security)
+        self.rate_limiter.check_and_record()
 
         persona = self._active_persona
         lang_analysis = self.language_detector.analyze(cleaned)
@@ -129,13 +137,14 @@ class WaifuChatbot:
             mood=state.mood,
             language_directive=directive,
         )
-        reply = self.backend.generate_reply(
+        raw_reply = self.backend.generate_reply(
             prompt_messages,
             generation_config=generation_config,
             persona_key=persona.key,
             mood=state.mood,
             language=lang_analysis.primary_language,
         )
+        reply = sanitize_assistant_output(raw_reply, self.config.security) or "..."
         self.memory.add_turn(persona.key, cleaned, reply)
 
         return ChatTurnResult(
