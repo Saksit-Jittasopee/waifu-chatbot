@@ -82,7 +82,9 @@ class ChatBackend(Protocol):
     """Common interface for PyTorch LLM inference and offline demo backends."""
 
     @property
-    def is_loaded(self) -> bool: ...
+    def is_loaded(self) -> bool:
+        """Return True when model weights and tokenizer are ready."""
+        raise NotImplementedError
 
     def generate_reply(
         self,
@@ -92,7 +94,9 @@ class ChatBackend(Protocol):
         persona_key: str = "jane",
         mood: str = "normal",
         language: str = "th",
-    ) -> str: ...
+    ) -> str:
+        """Generate an in-character reply for the provided conversation messages."""
+        raise NotImplementedError
 
 
 class PyTorchLLMBackend:
