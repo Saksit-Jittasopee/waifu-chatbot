@@ -1,6 +1,9 @@
 # 💕 Waifu AI Chatbot — แชทบอทจำลองการคุยกับแฟนสาวอนิเมะ (Thai / English)
 
+> 🌐 **Language / ภาษา**: [English (`README.md`)](./README.md) | **ภาษาไทย (`README_th.md`)** · 📖 **[Usage Guide (`INSTRUCTION.md`)](./INSTRUCTION.md)** · 🛡️ **[Security Policy (`SECURITY.md`)](./SECURITY.md)**
+
 [![CI](https://github.com/Saksit-Jittasopee/ai-chatbot/actions/workflows/ci.yml/badge.svg)](https://github.com/Saksit-Jittasopee/ai-chatbot/actions/workflows/ci.yml)
+[![Security Audit](https://github.com/Saksit-Jittasopee/ai-chatbot/actions/workflows/security.yml/badge.svg)](https://github.com/Saksit-Jittasopee/ai-chatbot/actions/workflows/security.yml)
 [![CodeQL](https://github.com/Saksit-Jittasopee/ai-chatbot/actions/workflows/codeql.yml/badge.svg)](https://github.com/Saksit-Jittasopee/ai-chatbot/actions/workflows/codeql.yml)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.2%2B-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
@@ -17,6 +20,7 @@
 - 🧠 **PyTorch Affective & Emotion Engine (`WaifuEmotionNet`)** — โมเดล `torch.nn.Module` วิเคราะห์สัญญาณอารมณ์จากข้อความของผู้ใช้แบบสด (ความหวาน/จีบ, ความหึงหวงเมื่อพูดถึงสาวอื่น, การอู้งาน/ขาดวินัย, ความเหนื่อยล้า) เพื่อปรับโหมดอารมณ์และค่าสถานะ (`Affection`, `Blush`, `Jealousy`, `Discipline`)
 - 💻 **ใช้งานได้ 3 ช่องทาง** — **Rich Terminal CLI** (`main.py`), **Streamlit Web UI** (`streamlit_app.py`) และ **Jupyter Notebook** (`notebooks/waifu_chatbot_demo.ipynb`)
 - ⚡ **รองรับทั้ง GPU, Apple Silicon (MPS), CPU และ Offline Instant Preview** — ตรวจสอบ `torch.device` และ `torch.dtype` อัตโนมัติ พร้อมโหมด `--offline-demo` สำหรับทดสอบระบบทันทีโดยไม่ต้องดาวน์โหลดโมเดล
+- 🛡️ **ระบบรักษาความปลอดภัยหลายชั้น (`SecurityPolicy`)** — ป้องกัน Prompt Injection ทั้งไทย/อังกฤษ, กรองแท็กควบคุม ChatML, จำกัด Rate Limit, บังคับโหลดโมเดลแบบ `safetensors` ป้องกัน `pickle` RCE, ป้องกัน Path Traversal และสแกนช่องโหว่อัตโนมัติด้วย **Bandit SAST**
 
 ---
 
@@ -62,7 +66,10 @@ ai-chatbot/
 │   ├── dependabot.yml                 # ตรวจสอบอัปเดต pip และ github-actions อัตโนมัติ
 │   └── workflows/
 │       ├── ci.yml                     # GitHub Actions CI (Ruff Linter + Pytest)
-│       └── codeql.yml                 # GitHub CodeQL Security Analysis
+│       ├── codeql.yml                 # GitHub CodeQL Security Analysis
+│       └── security.yml               # Bandit Python SAST & Secret Audit
+├── .streamlit/
+│   └── config.toml                    # Hardened Streamlit server config (XSRF, CORS)
 ├── notebooks/
 │   └── waifu_chatbot_demo.ipynb       # Jupyter Notebook สาธิตการใช้งานและทดลองคุยสด
 ├── src/
@@ -73,12 +80,17 @@ ai-chatbot/
 │       ├── language.py                # LanguageDetector (Thai / English / Mixed)
 │       ├── emotion.py                 # PyTorch WaifuEmotionNet & EmotionTracker
 │       ├── memory.py                  # ConversationMemory แยกประวัติแชทตามตัวละคร
+│       ├── security.py                # Prompt-injection filter, rate limiter & file/model guards
 │       ├── engine.py                  # PyTorchLLMBackend, BilingualLogitsProcessor & OfflinePersonaBackend
 │       └── chatbot.py                 # WaifuChatbot คลาสหลักประสานงานถาม-ตอบ
 ├── tests/                             # ชุดทดสอบ Unit Tests ครบทุกโมดูล
 ├── cli.py                             # หน้าจอคุยผ่าน Terminal CLI (Rich)
 ├── main.py                            # จุดเริ่มต้นรันโปรแกรมผ่าน CLI
 ├── streamlit_app.py                   # หน้าเว็บแอปพลิเคชัน Streamlit UI
+├── INSTRUCTION.md                     # คู่มือวิธีการใช้งานฉบับละเอียด (ภาษาอังกฤษ)
+├── SECURITY.md                        # นโยบายและมาตรการรักษาความปลอดภัย
+├── README.md                          # เอกสารหลักของโปรเจกต์ (ภาษาอังกฤษ)
+├── README_th.md                       # เอกสารหลักของโปรเจกต์ (ภาษาไทย)
 ├── pyproject.toml                     # ข้อมูลแพ็กเกจและตั้งค่า Pytest / Ruff
 ├── requirements.txt                   # รายการไลบรารีที่ต้องติดตั้ง
 └── LICENSE                            # สัญญาอนุญาต Apache License 2.0
