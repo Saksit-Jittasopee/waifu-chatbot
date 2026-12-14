@@ -137,7 +137,6 @@ class PyTorchLLMBackend:
             self._tokenizer.pad_token = self._tokenizer.eos_token
 
         load_kwargs: Dict[str, Any] = {
-            "revision": revision,
             "trust_remote_code": self.config.trust_remote_code,
             "low_cpu_mem_usage": True,
         }
@@ -146,12 +145,14 @@ class PyTorchLLMBackend:
         try:
             model = AutoModelForCausalLM.from_pretrained(
                 self.config.model_id,
+                revision=revision,
                 dtype=dtype,
                 **load_kwargs,
             )
         except TypeError:
             model = AutoModelForCausalLM.from_pretrained(
                 self.config.model_id,
+                revision=revision,
                 torch_dtype=dtype,
                 **load_kwargs,
             )
