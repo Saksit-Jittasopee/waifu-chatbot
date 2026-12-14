@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
 
 
 class WaifuStyle(str, Enum):
@@ -232,3 +232,43 @@ Personality & Speaking Style:
         "Help me plan my schedule for tomorrow, Madam President!",
     ),
 )
+
+
+ALL_PERSONAS: Tuple[WaifuPersona, ...] = (
+    JANE_PERSONA,
+    LUCIA_PERSONA,
+    MILA_PERSONA,
+)
+
+
+class PersonaRegistry:
+    """Lookup and selection registry for available Waifu personas."""
+
+    def __init__(self, personas: Tuple[WaifuPersona, ...] = ALL_PERSONAS) -> None:
+        if not personas:
+            raise ValueError("PersonaRegistry requires at least one WaifuPersona.")
+        self._ordered: Tuple[WaifuPersona, ...] = tuple(personas)
+        self._by_key: Dict[str, WaifuPersona] = {p.key.lower(): p for p in self._ordered}
+        self._aliases: Dict[str, str] = {}
+        for idx, persona in enumerate(self._ordered, start=1):
+            self._aliases[str(idx)] = persona.key.lower()
+            self._aliases[persona.key.lower()] = persona.key.lower()
+            self._aliases[persona.name.lower()] = persona.key.lower()
+            self._aliases[persona.thai_name.strip()] = persona.key.lower()
+
+    def list_all(self) -> List[WaifuPersona]:
+        """Return all registered waifu personas in display order."""
+        return list(self._ordered)
+
+    def keys(self) -> List[str]:
+        """Return all canonical persona keys."""
+        return [p.key for p in self._ordered]
+
+    def get(self, identifier: str) -> WaifuPersona:
+        """Resolve a persona by key, English name, Thai name, or 1-based index ('1'..'3')."""
+        cleaned = identifier.strip().lower()
+        target_key = self._aliases.get(cleaned) or self._aliases.get(identifier.strip())
+        if not target_key or target_key not in self._by_key:
+            available = ", ".join(f"{i}:{p.name} ({p.thai_name})" for i, p in enumerate(self._ordered, start=1))
+            raise KeyError(f"Unknown character '{identifier}'. Choose one of: {available}")
+        return self._by_key[target_key]
