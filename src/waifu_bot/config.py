@@ -16,6 +16,15 @@ RECOMMENDED_MODELS: Tuple[str, ...] = (
     "Qwen/Qwen2.5-3B-Instruct",
 )
 
+__all__ = [
+    "DEFAULT_MODEL_ID",
+    "RECOMMENDED_MODELS",
+    "GenerationConfig",
+    "ModelConfig",
+    "resolve_torch_device",
+    "resolve_torch_dtype",
+]
+
 
 def resolve_torch_device(preferred: str = "auto") -> torch.device:
     """Resolve the best available PyTorch device based on user preference and hardware."""
