@@ -36,3 +36,56 @@ jobs:
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
+          output: sarif-results
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+          upload-database: ${{ !github.event.repository.private }}
+
+      - name: Verify CodeQL SARIF security findings
+        run: |
+          python - <<'PY'
+          import glob
+          import json
+          import os
+          import sys
+
+          sarif_files = glob.glob("sarif-results/*.sarif")
+          if not sarif_files:
+              print("No SARIF output found in sarif-results/")
+              sys.exit(1)
+
+          blocking_findings = []
+          total_results = 0
+          for path in sarif_files:
+              with open(path, encoding="utf-8") as fh:
+                  data = json.load(fh)
+              for run in data.get("runs", []):
+                  for res in run.get("results", []):
+                      total_results += 1
+                      level = res.get("level", "warning")
+                      rule_id = res.get("ruleId", "unknown")
+                      msg = res.get("message", {}).get("text", "")
+                      print(f"[{level.upper()}] {rule_id}: {msg}")
+                      if level in ("error", "warning"):
+                          blocking_findings.append((rule_id, level, msg))
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write("### CodeQL Security Scan Summary\n")
+                  sf.write(f"- **SARIF files analyzed**: `{len(sarif_files)}`\n")
+                  sf.write(f"- **Total findings**: `{total_results}`\n")
+                  sf.write(f"- **Blocking (error/warning) findings**: `{len(blocking_findings)}`\n")
+
+          if blocking_findings:
+              print(f"CodeQL found {len(blocking_findings)} security/quality issue(s).")
+              sys.exit(1)
+
+          print("CodeQL analysis passed with 0 blocking findings.")
+          PY
+
+      - name: Upload CodeQL SARIF artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeql-sarif-${{ matrix.language }}
+          path: sarif-results/
+          retention-days: 14
