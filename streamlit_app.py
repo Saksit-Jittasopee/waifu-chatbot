@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
 from pathlib import Path
 from typing import Dict
 
-import streamlit as st
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+import streamlit as st  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 SRC_PATH = PROJECT_ROOT / "src"
@@ -102,11 +105,18 @@ def render_sidebar(
             value=False,
             help="เปิดโหมดนี้เพื่อทดสอบระบบคาแรกเตอร์และอารมณ์ทันทีโดยไม่ต้องโหลดโมเดล HuggingFace",
         )
+        model_options = [*RECOMMENDED_MODELS, "Custom..."]
+        default_idx = (
+            model_options.index(DEFAULT_MODEL_ID)
+            if DEFAULT_MODEL_ID in model_options
+            else 0
+        )
         preset_choice = st.selectbox(
             "HuggingFace Model",
-            options=[*RECOMMENDED_MODELS, "Custom..."],
-            index=0,
+            options=model_options,
+            index=default_idx,
             disabled=offline_demo,
+            help="Qwen2.5-0.5B-Instruct is auto-selected on low-RAM CPUs (<12 GB) for fast swap-free replies",
         )
         if preset_choice == "Custom...":
             model_id = st.text_input("Custom HuggingFace Model ID", value=DEFAULT_MODEL_ID)
@@ -114,7 +124,7 @@ def render_sidebar(
             model_id = preset_choice
 
         temperature = st.slider("Temperature", min_value=0.1, max_value=1.5, value=0.75, step=0.05)
-        max_tokens = st.slider("Max New Tokens", min_value=64, max_value=512, value=220, step=16)
+        max_tokens = st.slider("Max New Tokens", min_value=64, max_value=512, value=128, step=16)
         raw_hf_input = st.text_input(
             "🔑 Optional HF_TOKEN",
             type="password",
@@ -208,15 +218,19 @@ def main() -> None:
 
     if final_prompt:
         try:
-            with st.spinner(f"{active.name} กำลังคิดคำตอบ..."):
-                turn = bot.ask(final_prompt)
+            if not bot.is_model_loaded:
+                with st.spinner(
+                    f"🔄 กำลังโหลดโมเดล {model_id} เข้าสู่ RAM (ครั้งแรกอาจใช้เวลาดาวน์โหลดสักครู่)..."
+                ):
+                    bot.preload_model()
+            token_stream = bot.stream_ask(final_prompt)
         except SecurityError as exc:
             st.warning(f"⚠️ Security Guard: {exc}")
         else:
             with st.chat_message("user", avatar="🧑"):
                 st.markdown(final_prompt)
             with st.chat_message("assistant", avatar=active.avatar_emoji):
-                st.markdown(turn.reply)
+                st.write_stream(token_stream)
             st.rerun()
 
 
