@@ -313,7 +313,7 @@ class PyTorchLLMBackend:
         )
         stream_kwargs = dict(gen_kwargs)
         stream_kwargs["streamer"] = streamer
-        errors: List[BaseException] = []
+        errors: List[Exception] = []
         model_ref = self._model
 
         def _worker() -> None:
@@ -324,7 +324,7 @@ class PyTorchLLMBackend:
                         attention_mask=attention_mask,
                         **stream_kwargs,
                     )
-            except BaseException as exc:  # pragma: no cover
+            except Exception as exc:  # pragma: no cover
                 errors.append(exc)
                 streamer.end()
 
