@@ -67,6 +67,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Sampling temperature (default: 0.75)",
     )
     parser.add_argument(
+        "--hf-token",
+        default=None,
+        help="Optional HuggingFace Hub token (or set HF_TOKEN in .env / environment)",
+    )
+    parser.add_argument(
         "--offline-demo",
         action="store_true",
         help="Use instant offline persona simulator without downloading HuggingFace weights",
@@ -178,6 +183,7 @@ def run_interactive_cli(argv: Sequence[str] | None = None) -> int:
     config = ModelConfig(
         model_id=args.model,
         device_preference=args.device,
+        hf_token=args.hf_token,
         generation=GenerationConfig(
             max_new_tokens=args.max_new_tokens,
             temperature=args.temperature,
