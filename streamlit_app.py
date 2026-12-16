@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sys
 from pathlib import Path
 from typing import Dict
@@ -44,13 +45,18 @@ def get_or_create_chatbot(
     offline_demo: bool,
     temperature: float,
     max_new_tokens: int,
+    hf_auth: str | None = None,
 ) -> WaifuChatbot:
     """Initialize or retrieve the session-cached WaifuChatbot instance."""
-    cache_key = f"{model_id}|offline={offline_demo}"
+    auth_digest = (
+        hashlib.sha256(hf_auth.encode("utf-8")).hexdigest()[:12] if hf_auth else "none"
+    )
+    cache_key = f"{model_id}|offline={offline_demo}|auth={auth_digest}"
     if st.session_state.get("bot_cache_key") != cache_key or "chatbot" not in st.session_state:
         cfg = ModelConfig(
             model_id=model_id,
             device_preference="auto",
+            hf_token=hf_auth,
             generation=GenerationConfig(
                 max_new_tokens=max_new_tokens,
                 temperature=temperature,
@@ -69,7 +75,9 @@ def get_or_create_chatbot(
     return bot
 
 
-def render_sidebar(personas: list[WaifuPersona]) -> tuple[str, str, bool, float, int, bool]:
+def render_sidebar(
+    personas: list[WaifuPersona],
+) -> tuple[str, str, bool, float, int, str | None, bool]:
     """Render character picker, model controls, and reset action in the sidebar."""
     with st.sidebar:
         st.title("💕 Waifu Selector")
@@ -107,10 +115,17 @@ def render_sidebar(personas: list[WaifuPersona]) -> tuple[str, str, bool, float,
 
         temperature = st.slider("Temperature", min_value=0.1, max_value=1.5, value=0.75, step=0.05)
         max_tokens = st.slider("Max New Tokens", min_value=64, max_value=512, value=220, step=16)
+        raw_hf_input = st.text_input(
+            "🔑 Optional HF_TOKEN",
+            type="password",
+            disabled=offline_demo,
+            help="Optional HuggingFace read token (or set HF_TOKEN in .env) for higher Hub rate limits",
+        )
+        hf_auth = raw_hf_input.strip() or None
 
         reset_clicked = st.button("🔄 Reset Current Waifu Chat", use_container_width=True)
 
-    return selected_key, model_id, offline_demo, temperature, max_tokens, reset_clicked
+    return selected_key, model_id, offline_demo, temperature, max_tokens, hf_auth, reset_clicked
 
 
 def main() -> None:
@@ -127,14 +142,21 @@ def main() -> None:
     temp_bot = st.session_state.get("chatbot") or WaifuChatbot(offline_demo=True)
     personas = temp_bot.list_personas()
 
-    selected_key, model_id, offline_demo, temperature, max_tokens, reset_clicked = render_sidebar(
-        personas
-    )
+    (
+        selected_key,
+        model_id,
+        offline_demo,
+        temperature,
+        max_tokens,
+        hf_auth,
+        reset_clicked,
+    ) = render_sidebar(personas)
     bot = get_or_create_chatbot(
         model_id=model_id,
         offline_demo=offline_demo,
         temperature=temperature,
         max_new_tokens=max_tokens,
+        hf_auth=hf_auth,
     )
     active = bot.select_waifu(selected_key)
 

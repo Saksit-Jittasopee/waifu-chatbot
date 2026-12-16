@@ -127,11 +127,18 @@ class PyTorchLLMBackend:
         device = self.config.torch_device
         dtype = self.config.torch_dtype
         revision = self.config.model_revision
+        auth_token = self.config.resolve_hf_token()
+
+        tokenizer_kwargs: Dict[str, Any] = {
+            "trust_remote_code": self.config.trust_remote_code,
+        }
+        if auth_token is not None:
+            tokenizer_kwargs["token"] = auth_token
 
         self._tokenizer = AutoTokenizer.from_pretrained(
             self.config.model_id,
             revision=revision,
-            trust_remote_code=self.config.trust_remote_code,
+            **tokenizer_kwargs,
         )
         if self._tokenizer.pad_token_id is None and self._tokenizer.eos_token_id is not None:
             self._tokenizer.pad_token = self._tokenizer.eos_token
@@ -140,6 +147,8 @@ class PyTorchLLMBackend:
             "trust_remote_code": self.config.trust_remote_code,
             "low_cpu_mem_usage": True,
         }
+        if auth_token is not None:
+            load_kwargs["token"] = auth_token
         if self.config.security.require_safetensors:
             load_kwargs["use_safetensors"] = True
         try:

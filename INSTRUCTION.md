@@ -274,6 +274,8 @@ bandit -r src cli.py main.py streamlit_app.py
 
 ## 11. Troubleshooting
 
+- **HuggingFace Hub `HF_TOKEN` (Optional)**:
+  Public models like `Qwen/Qwen2.5-1.5B-Instruct` work out of the box without any account, and unauthenticated HF Hub `X-HF-Warning` banners are silenced automatically. If you want faster downloads and higher Hub rate limits, copy `.env.example` to `.env` and set `HF_TOKEN=hf_...` (or pass `--hf-token` in CLI / paste into **🔑 Optional HF_TOKEN** in the Streamlit sidebar).
 - **Slow generation on CPU**:
   Switch to the lighter `Qwen/Qwen2.5-0.5B-Instruct` model (`python main.py --model Qwen/Qwen2.5-0.5B-Instruct --max-new-tokens 128`) or enable CUDA PyTorch if you have an NVIDIA GPU.
 - **First launch takes several minutes**:
