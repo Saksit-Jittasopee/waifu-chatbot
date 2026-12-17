@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
-from rich.console import Console
-from rich.panel import Panel
-from rich.table import Table
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+from rich.console import Console  # noqa: E402
+from rich.live import Live  # noqa: E402
+from rich.panel import Panel  # noqa: E402
+from rich.table import Table  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 SRC_PATH = PROJECT_ROOT / "src"
@@ -57,8 +61,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-new-tokens",
         type=int,
-        default=220,
-        help="Maximum generated tokens per reply (default: 220)",
+        default=128,
+        help="Maximum generated tokens per reply (default: 128)",
     )
     parser.add_argument(
         "--temperature",
@@ -227,6 +231,13 @@ def run_interactive_cli(argv: Sequence[str] | None = None) -> int:
             console.print(f"[yellow]{exc} -> ใช้ค่าเริ่มต้น Jane แทน[/yellow]")
 
     active = bot.active_persona
+    if not bot.is_model_loaded:
+        with console.status(
+            f"[cyan]🔄 กำลังเตรียมโมเดล {config.model_id} ({config.torch_dtype}) เข้าสู่ RAM "
+            f"(ครั้งแรกอาจใช้เวลาดาวน์โหลดสักครู่)...[/cyan]"
+        ):
+            bot.preload_model()
+
     console.print(
         Panel(
             f"[bold]{active.avatar_emoji} {active.name} ({active.thai_name})[/bold]\n"
@@ -257,26 +268,33 @@ def run_interactive_cli(argv: Sequence[str] | None = None) -> int:
             continue
 
         try:
-            with console.status(
-                f"[magenta]{active.avatar_emoji} {active.name} กำลังพิมพ์ตอบ...[/magenta]"
-            ):
-                turn = bot.ask(user_input)
+            token_stream = bot.stream_ask(user_input)
         except SecurityError as exc:
             console.print(Panel(f"[yellow]⚠️ Security Guard: {exc}[/yellow]", border_style="yellow"))
             continue
 
+        state = bot.get_emotional_state(active.key)
         subtitle = (
-            f"mood={turn.mood} | ❤️{turn.affection} | 😳{turn.blush} | "
-            f"💢{turn.jealousy} | 👓{turn.discipline}"
+            f"mood={state.mood} | ❤️{state.affection} | 😳{state.blush} | "
+            f"💢{state.jealousy} | 👓{state.discipline}"
         )
-        console.print(
-            Panel(
-                turn.reply,
-                title=f"{active.avatar_emoji} {active.name} ({active.thai_name})",
-                subtitle=subtitle,
-                border_style="magenta",
-            )
-        )
+        title = f"{active.avatar_emoji} {active.name} ({active.thai_name})"
+        collected: list[str] = []
+        with Live(
+            Panel("...", title=title, subtitle=subtitle, border_style="magenta"),
+            console=console,
+            refresh_per_second=12,
+        ) as live:
+            for chunk in token_stream:
+                collected.append(chunk)
+                live.update(
+                    Panel(
+                        "".join(collected).strip() or "...",
+                        title=title,
+                        subtitle=subtitle,
+                        border_style="magenta",
+                    )
+                )
 
     return 0
 

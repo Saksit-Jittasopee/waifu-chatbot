@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Protocol
+import threading
+from typing import Any, Dict, Iterator, List, Protocol, Tuple
 
 import torch
 from transformers import (
@@ -11,6 +12,7 @@ from transformers import (
     AutoTokenizer,
     LogitsProcessor,
     LogitsProcessorList,
+    TextIteratorStreamer,
 )
 
 from waifu_bot.config import GenerationConfig, ModelConfig
@@ -86,6 +88,10 @@ class ChatBackend(Protocol):
         """Return True when model weights and tokenizer are ready."""
         raise NotImplementedError
 
+    def load(self) -> None:
+        """Eagerly load model weights and tokenizer if not yet loaded."""
+        raise NotImplementedError
+
     def generate_reply(
         self,
         messages: List[Dict[str, str]],
@@ -96,6 +102,18 @@ class ChatBackend(Protocol):
         language: str = "th",
     ) -> str:
         """Generate an in-character reply for the provided conversation messages."""
+        raise NotImplementedError
+
+    def generate_reply_stream(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        generation_config: GenerationConfig | None = None,
+        persona_key: str = "jane",
+        mood: str = "normal",
+        language: str = "th",
+    ) -> Iterator[str]:
+        """Yield incremental reply text chunks as tokens are generated."""
         raise NotImplementedError
 
 
@@ -190,17 +208,11 @@ class PyTorchLLMBackend:
         lines.append("<|assistant|>\n")
         return "\n".join(lines)
 
-    def generate_reply(
+    def _prepare_generation_inputs(
         self,
         messages: List[Dict[str, str]],
-        *,
-        generation_config: GenerationConfig | None = None,
-        persona_key: str = "jane",
-        mood: str = "normal",
-        language: str = "th",
-    ) -> str:
-        """Generate a character reply using PyTorch inference mode."""
-        del persona_key, mood, language  # Context is already baked into `messages`
+        generation_config: GenerationConfig | None,
+    ) -> Tuple[torch.Tensor, torch.Tensor | None, Dict[str, Any], GenerationConfig]:
         self.load()
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("PyTorch CausalLM backend failed to initialize.")
@@ -237,6 +249,26 @@ class PyTorchLLMBackend:
             gen_kwargs["top_p"] = gen_cfg.top_p
             gen_kwargs["top_k"] = gen_cfg.top_k
 
+        return input_ids, attention_mask, gen_kwargs, gen_cfg
+
+    def generate_reply(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        generation_config: GenerationConfig | None = None,
+        persona_key: str = "jane",
+        mood: str = "normal",
+        language: str = "th",
+    ) -> str:
+        """Generate a character reply using PyTorch inference mode."""
+        del persona_key, mood, language
+        input_ids, attention_mask, gen_kwargs, gen_cfg = self._prepare_generation_inputs(
+            messages,
+            generation_config,
+        )
+        if self._model is None or self._tokenizer is None:
+            raise RuntimeError("PyTorch CausalLM backend failed to initialize.")
+
         with torch.inference_mode():
             output_ids = self._model.generate(
                 input_ids=input_ids,
@@ -249,6 +281,62 @@ class PyTorchLLMBackend:
         if gen_cfg.suppress_cjk:
             reply = strip_stray_cjk(reply)
         return reply or "..."
+
+    def generate_reply_stream(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        generation_config: GenerationConfig | None = None,
+        persona_key: str = "jane",
+        mood: str = "normal",
+        language: str = "th",
+    ) -> Iterator[str]:
+        """Stream decoded text chunks in real time as PyTorch generates tokens."""
+        del persona_key, mood, language
+        input_ids, attention_mask, gen_kwargs, gen_cfg = self._prepare_generation_inputs(
+            messages,
+            generation_config,
+        )
+        if self._model is None or self._tokenizer is None:
+            raise RuntimeError("PyTorch CausalLM backend failed to initialize.")
+
+        if not hasattr(self._tokenizer, "convert_ids_to_tokens"):
+            fallback = self.generate_reply(messages, generation_config=gen_cfg)
+            if fallback:
+                yield fallback
+            return
+
+        streamer = TextIteratorStreamer(
+            self._tokenizer,
+            skip_prompt=True,
+            skip_special_tokens=True,
+        )
+        stream_kwargs = dict(gen_kwargs)
+        stream_kwargs["streamer"] = streamer
+        errors: List[Exception] = []
+        model_ref = self._model
+
+        def _worker() -> None:
+            try:
+                with torch.inference_mode():
+                    model_ref.generate(
+                        input_ids=input_ids,
+                        attention_mask=attention_mask,
+                        **stream_kwargs,
+                    )
+            except Exception as exc:  # pragma: no cover
+                errors.append(exc)
+                streamer.end()
+
+        thread = threading.Thread(target=_worker, daemon=True)
+        thread.start()
+        for chunk in streamer:
+            piece = CJK_CHAR_PATTERN.sub("", chunk) if gen_cfg.suppress_cjk else chunk
+            if piece:
+                yield piece
+        thread.join()
+        if errors:
+            raise RuntimeError(f"PyTorch streaming generation failed: {errors[0]}") from errors[0]
 
 
 class OfflinePersonaBackend:
@@ -303,6 +391,9 @@ class OfflinePersonaBackend:
     def is_loaded(self) -> bool:
         return True
 
+    def load(self) -> None:
+        return None
+
     def generate_reply(
         self,
         messages: List[Dict[str, str]],
@@ -317,3 +408,20 @@ class OfflinePersonaBackend:
         persona_map = self._TEMPLATES.get(persona_key.lower(), self._TEMPLATES["jane"])
         mood_map = persona_map[lang_bucket]
         return mood_map.get(mood, mood_map["normal"])
+
+    def generate_reply_stream(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        generation_config: GenerationConfig | None = None,
+        persona_key: str = "jane",
+        mood: str = "normal",
+        language: str = "th",
+    ) -> Iterator[str]:
+        yield self.generate_reply(
+            messages,
+            generation_config=generation_config,
+            persona_key=persona_key,
+            mood=mood,
+            language=language,
+        )

@@ -129,3 +129,18 @@ def test_waifu_chatbot_switching_and_bilingual_qa() -> None:
 
     with pytest.raises(ValueError, match="must not be empty"):
         bot.ask("   ")
+
+
+def test_waifu_chatbot_real_time_streaming_records_memory() -> None:
+    bot = WaifuChatbot(default_waifu="jane", offline_demo=True)
+    bot.preload_model()
+    assert bot.is_model_loaded
+
+    chunks = list(bot.stream_ask("เจนวันนี้น่ารักจัง!"))
+    joined = "".join(chunks)
+    assert len(joined) > 0
+    assert bot.get_emotional_state("jane").mood == "flustered"
+    assert len(bot.get_history("jane")) == 2
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        bot.stream_ask("   ")

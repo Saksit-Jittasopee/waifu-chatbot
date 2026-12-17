@@ -1,6 +1,8 @@
-"""Unit tests for PyTorch device/dtype resolution, HF Hub warning filter, and model configuration."""
+"""Unit tests for PyTorch device/dtype resolution, HF Hub warning filters, and model configuration."""
 
 import logging
+import os
+import warnings
 
 import pytest
 import torch
@@ -11,24 +13,29 @@ from waifu_bot.config import (
     GenerationConfig,
     ModelConfig,
     UnauthenticatedHFHubWarningFilter,
+    configure_hf_hub_warning_filter,
+    detect_total_ram_gb,
+    resolve_optimal_cpu_threads,
     resolve_torch_device,
     resolve_torch_dtype,
 )
 from waifu_bot.security import InputValidationError
 
 
-def test_default_model_is_qwen_instruct() -> None:
+def test_default_model_is_in_recommended_models() -> None:
     cfg = ModelConfig()
     assert cfg.model_id == DEFAULT_MODEL_ID
     assert DEFAULT_MODEL_ID in RECOMMENDED_MODELS
+    assert detect_total_ram_gb() > 0.5
+    assert resolve_optimal_cpu_threads() >= 1
 
 
-def test_cpu_device_and_dtype_fallback() -> None:
+def test_cpu_device_uses_memory_efficient_bfloat16() -> None:
     device = resolve_torch_device("cpu")
     assert device == torch.device("cpu")
-    assert resolve_torch_dtype(device, "auto") == torch.float32
-    # FP16 requested on CPU should safely fall back to FP32
-    assert resolve_torch_dtype(device, "float16") == torch.float32
+    assert resolve_torch_dtype(device, "auto") == torch.bfloat16
+    assert resolve_torch_dtype(device, "float16") == torch.bfloat16
+    assert resolve_torch_dtype(device, "float32") == torch.float32
 
 
 def test_unavailable_cuda_falls_back_to_cpu() -> None:
@@ -37,7 +44,7 @@ def test_unavailable_cuda_falls_back_to_cpu() -> None:
 
 
 def test_generation_config_validation() -> None:
-    valid = GenerationConfig(max_new_tokens=180, temperature=0.8, top_p=0.92)
+    valid = GenerationConfig(max_new_tokens=128, temperature=0.8, top_p=0.92)
     valid.validate()
 
     with pytest.raises(ValueError, match="max_new_tokens"):
@@ -53,7 +60,16 @@ def test_generation_config_validation() -> None:
         GenerationConfig(repetition_penalty=0.8).validate()
 
 
-def test_unauthenticated_hf_hub_warning_filter() -> None:
+def test_hf_unauthenticated_and_windows_symlink_warnings_suppressed() -> None:
+    assert os.environ.get("HF_HUB_DISABLE_SYMLINKS_WARNING") == "1"
+
+    with warnings.catch_warnings(record=True) as caught:
+        configure_hf_hub_warning_filter(suppress=True)
+        warnings.warn(
+            "`huggingface_hub` cache-system uses symlinks by default to efficiently store duplicated files"
+        )
+        assert len(caught) == 0
+
     log_filter = UnauthenticatedHFHubWarningFilter()
     noisy_record = logging.LogRecord(
         name="huggingface_hub.utils._http",

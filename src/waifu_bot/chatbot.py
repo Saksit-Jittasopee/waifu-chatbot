@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List
+from typing import Dict, Iterator, List
 
 from waifu_bot.config import GenerationConfig, ModelConfig
 from waifu_bot.emotion import EmotionTracker, WaifuEmotionalState
@@ -67,6 +67,15 @@ class WaifuChatbot:
     def active_persona(self) -> WaifuPersona:
         """Currently selected Waifu persona."""
         return self._active_persona
+
+    @property
+    def is_model_loaded(self) -> bool:
+        """Return True when the underlying generation backend is loaded in memory."""
+        return self.backend.is_loaded
+
+    def preload_model(self) -> None:
+        """Eagerly load PyTorch weights and tokenizer into memory before the first turn."""
+        self.backend.load()
 
     def list_personas(self) -> List[WaifuPersona]:
         """List all selectable Waifu personas (Jane, Lucia, Mila)."""
@@ -159,3 +168,56 @@ class WaifuChatbot:
             blush=state.blush,
             discipline=state.discipline,
         )
+
+    def stream_ask(
+        self,
+        user_message: str,
+        *,
+        generation_config: GenerationConfig | None = None,
+    ) -> Iterator[str]:
+        """Validate input synchronously and return a live token chunk iterator."""
+        cleaned = sanitize_user_input(user_message, self.config.security)
+        self.rate_limiter.check_and_record()
+
+        persona = self._active_persona
+        lang_analysis = self.language_detector.analyze(cleaned)
+        directive = self.language_detector.build_directive(cleaned)
+        state = self.emotion_tracker.update(persona.key, cleaned)
+        prompt_messages = self.build_prompt_messages(
+            cleaned,
+            persona=persona,
+            mood=state.mood,
+            language_directive=directive,
+        )
+        return self._iter_reply_stream(
+            cleaned_user_text=cleaned,
+            persona_key=persona.key,
+            prompt_messages=prompt_messages,
+            generation_config=generation_config,
+            mood=state.mood,
+            primary_language=lang_analysis.primary_language,
+        )
+
+    def _iter_reply_stream(
+        self,
+        *,
+        cleaned_user_text: str,
+        persona_key: str,
+        prompt_messages: List[Dict[str, str]],
+        generation_config: GenerationConfig | None,
+        mood: str,
+        primary_language: str,
+    ) -> Iterator[str]:
+        chunks: List[str] = []
+        for raw_chunk in self.backend.generate_reply_stream(
+            prompt_messages,
+            generation_config=generation_config,
+            persona_key=persona_key,
+            mood=mood,
+            language=primary_language,
+        ):
+            chunks.append(raw_chunk)
+            yield raw_chunk
+
+        full_reply = sanitize_assistant_output("".join(chunks), self.config.security) or "..."
+        self.memory.add_turn(persona_key, cleaned_user_text, full_reply)
